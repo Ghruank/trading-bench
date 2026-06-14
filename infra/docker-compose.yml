@@ -1,0 +1,358 @@
+# Local development stack.
+# Run: make dev-up
+# Stop: make dev-down
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Redpanda — single-node dev broker
+  # ---------------------------------------------------------------------------
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:latest
+    container_name: redpanda
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=512M
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+      - --pandaproxy-addr=PLAINTEXT://0.0.0.0:8082
+      - --advertise-pandaproxy-addr=PLAINTEXT://redpanda:8082
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+    ports:
+      - "9092:9092"   # Kafka API
+      - "9644:9644"   # Admin API
+      - "8082:8082"   # HTTP Proxy (pandaproxy)
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info", "--brokers", "localhost:9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - bench
+
+  # Runs once after Redpanda is healthy and creates required topics.
+  # Uses list-form entrypoint + literal block scalar (|) to avoid YAML folded-
+  # scalar (>) collapsing newlines into spaces and breaking shell line
+  # continuations. || true makes each create idempotent.
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:latest
+    container_name: redpanda-init
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+          rpk topic create bot-commands      --brokers redpanda:9092 --partitions 4 --replicas 1 || true
+          rpk topic create bot-telemetry     --brokers redpanda:9092 --partitions 8 --replicas 1 || true
+          rpk topic create submission-events --brokers redpanda:9092 --partitions 2 --replicas 1 || true
+          echo 'Topics provisioned.'
+    networks:
+      - bench
+    restart: on-failure
+
+  # ---------------------------------------------------------------------------
+  # TimescaleDB — time-series store for telemetry
+  # ---------------------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: timescaledb
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: benchmarks
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescale-data:/var/lib/postgresql/data
+      - ./timescaledb/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bench -d benchmarks"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # Redis — live submission status store
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # Redpanda Console — web UI for topic inspection during dev
+  # ---------------------------------------------------------------------------
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:latest
+    container_name: redpanda-console
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      REDPANDA_ADMINAPI_ENABLED: "true"
+      REDPANDA_ADMINAPI_URLS: http://redpanda:9644
+    ports:
+      - "8080:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # upload-api — accepts contestant code submissions
+  # ---------------------------------------------------------------------------
+  upload-api:
+    build:
+      context: ../services/upload-api
+    container_name: upload-api
+    ports:
+      - "8081:8081"
+    environment:
+      PORT: "8081"
+      REDPANDA_BROKERS: redpanda:9092
+      REDIS_ADDR: redis:6379
+      SUBMISSIONS_DIR: /app/submissions
+      MAX_FILE_SIZE_MB: "50"
+    volumes:
+      - ./submissions:/app/submissions
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # sandbox-runner — builds and runs contestant code in gVisor containers
+  # ---------------------------------------------------------------------------
+  sandbox-runner:
+    build:
+      context: ../services/sandbox-runner
+    container_name: sandbox-runner
+    environment:
+      REDPANDA_BROKERS: redpanda:9092
+      REDIS_ADDR: redis:6379
+      SUBMISSIONS_DIR: /app/submissions
+      RUNNER_TIMEOUT_MINUTES: "10"
+      BUILD_TIMEOUT_MINUTES: "5"
+      # HOST_SUBMISSIONS_DIR must be the absolute host-filesystem path that
+      # corresponds to SUBMISSIONS_DIR inside this container. The Docker daemon
+      # resolves bind-mount sources against the host, so build/runner containers
+      # receive host paths (e.g. /abs/path/infra/submissions/{id}/src) not the
+      # container-local path (/app/submissions/{id}/src).
+      # Set automatically by `make dev-up` via infra/.env.
+      HOST_SUBMISSIONS_DIR: ${HOST_SUBMISSIONS_DIR}
+      # When sandbox-runner is containerised, contestant containers bind their
+      # ports on the HOST (via the Docker socket). The host is reachable at
+      # host.docker.internal thanks to the extra_hosts entry below.
+      HEALTH_CHECK_HOST: host.docker.internal
+    volumes:
+      - ./submissions:/app/submissions
+      # Docker-out-of-Docker: grant access to the host Docker daemon so this
+      # service can spawn contestant containers as siblings. The contestant
+      # containers themselves are attached to contestant-net (no internet) and
+      # their compiled binaries are mounted read-only from the submissions dir.
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      # Resolves to the host's default gateway IP, allowing this container to
+      # reach ports that contestant containers bind on the host network.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # bot-coordinator — orchestrates benchmark runs against running submissions
+  # ---------------------------------------------------------------------------
+  bot-coordinator:
+    build:
+      context: ../services/bot-coordinator
+    container_name: bot-coordinator
+    environment:
+      REDPANDA_BROKERS: redpanda:9092
+      REDIS_ADDR: redis:6379
+      BOT_WORKERS_COUNT: "4"
+      # Contestant containers bind their ports on the HOST (spawned by
+      # sandbox-runner over the Docker socket), so target URLs must use the
+      # host gateway, not localhost-inside-this-container.
+      TARGET_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      sandbox-runner:
+        condition: service_started
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # telemetry-ingester — consumes bot-telemetry into TimescaleDB, triggers scoring
+  # ---------------------------------------------------------------------------
+  telemetry-ingester:
+    build:
+      context: ../services/telemetry-ingester
+    container_name: telemetry-ingester
+    environment:
+      REDPANDA_BROKERS: redpanda:9092
+      TIMESCALE_DSN: postgres://bench:bench@timescaledb:5432/benchmarks
+      REDIS_ADDR: redis:6379
+      # Path of the bind-mounted reference-engine binary (see volumes below).
+      REFERENCE_ENGINE_BIN: /app/reference-engine
+    volumes:
+      # The correctness validator execs the reference engine. Rather than
+      # bundle the Rust binary into this Go image, bind-mount the host-built
+      # release binary for local dev (proper bundling lands in Phase 6 / K3s).
+      # `make build-reference-engine` (a dev-up prerequisite) produces it first.
+      # Path is relative to this compose file's dir (infra/), so ../services,
+      # matching the build contexts above.
+      - ../services/reference-engine/target/release/reference-engine:/app/reference-engine:ro
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      bot-coordinator:
+        condition: service_started
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # leaderboard-api — REST + WebSocket leaderboard stream for the frontend
+  # ---------------------------------------------------------------------------
+  leaderboard-api:
+    build:
+      context: ../services/leaderboard-api
+    container_name: leaderboard-api
+    environment:
+      REDPANDA_BROKERS: redpanda:9092
+      REDIS_ADDR: redis:6379
+      TIMESCALE_DSN: postgres://bench:bench@timescaledb:5432/benchmarks
+      PORT: "8090"
+      # Allow the dockerized frontend's origin (served on :3000). For `npm run
+      # dev` (:5173) override this back to http://localhost:5173.
+      CORS_ORIGIN: http://localhost:3000
+    ports:
+      - "8090:8090"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # leaderboard-frontend — SvelteKit dashboard (adapter-node, served on :3000)
+  # ---------------------------------------------------------------------------
+  leaderboard-frontend:
+    build:
+      # Relative to this compose file's dir (infra/), so ../frontend.
+      context: ../frontend/leaderboard
+    container_name: leaderboard-frontend
+    environment:
+      # NOTE: PUBLIC_* are inlined into the bundle at BUILD time (from .env via
+      # $env/static/public), so these runtime values only document intent — they
+      # match the baked defaults. To change them, rebuild with a different .env.
+      PUBLIC_WS_URL: ws://localhost:8090/ws/leaderboard
+      PUBLIC_API_URL: http://localhost:8090
+    ports:
+      - "3000:3000"
+    depends_on:
+      leaderboard-api:
+        condition: service_started
+    networks:
+      - bench
+
+  # ---------------------------------------------------------------------------
+  # bot-worker — load-generation fleet (4 replicas, shared consumer group)
+  # ---------------------------------------------------------------------------
+  bot-worker:
+    build:
+      context: ../services/bot-worker
+    # No container_name: incompatible with replicas (compose suffixes -1..-4).
+    deploy:
+      replicas: 4
+    environment:
+      REDPANDA_BROKERS: redpanda:9092
+      REDIS_ADDR: redis:6379
+    extra_hosts:
+      # Workers receive target URLs of the form http://host.docker.internal:PORT
+      # from the coordinator and must be able to resolve them.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      bot-coordinator:
+        condition: service_started
+    networks:
+      - bench
+
+# ---------------------------------------------------------------------------
+# Volumes & networks
+# ---------------------------------------------------------------------------
+volumes:
+  timescale-data:
+
+networks:
+  bench:
+    driver: bridge
+
+  # Isolated bridge for contestant containers. internal: true blocks all
+  # external routing so contestant code cannot reach the internet or the bench
+  # network. The name override ensures sandbox-runner's EnsureNetwork call
+  # (which looks up "contestant-net") finds the compose-managed network rather
+  # than creating a duplicate with a project-prefixed name.
+  contestant-net:
+    driver: bridge
+    internal: true
+    name: contestant-net

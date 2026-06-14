@@ -1,0 +1,119 @@
+# TimescaleDB — time-series store for latency / TPS samples and run metadata.
+# Includes the schema as an init ConfigMap (run once on an empty data dir) and a
+# PersistentVolumeClaim so data survives pod restarts.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timescaledb-init
+  namespace: trading-bench
+data:
+  # Mirrors infra/timescaledb/init.sql — keep in sync. telemetry-ingester also
+  # ALTERs in the merged_* / correctness_ratio columns idempotently at boot.
+  init.sql: |
+    CREATE EXTENSION IF NOT EXISTS timescaledb;
+
+    CREATE TABLE latency_samples (
+        run_id      TEXT        NOT NULL,
+        timestamp   TIMESTAMPTZ NOT NULL,
+        bot_id      TEXT        NOT NULL,
+        latency_ns  BIGINT      NOT NULL CHECK (latency_ns >= 0),
+        order_type  TEXT        NOT NULL
+    );
+    SELECT create_hypertable('latency_samples', 'timestamp');
+    CREATE INDEX ON latency_samples (run_id, timestamp DESC);
+    CREATE INDEX ON latency_samples (bot_id,  timestamp DESC);
+
+    CREATE TABLE tps_samples (
+        run_id     TEXT             NOT NULL,
+        timestamp  TIMESTAMPTZ      NOT NULL,
+        tps        DOUBLE PRECISION NOT NULL CHECK (tps >= 0)
+    );
+    SELECT create_hypertable('tps_samples', 'timestamp');
+    CREATE INDEX ON tps_samples (run_id, timestamp DESC);
+
+    CREATE TABLE run_metadata (
+        run_id          TEXT             PRIMARY KEY,
+        submission_id   TEXT             NOT NULL,
+        status          TEXT             NOT NULL DEFAULT 'pending'
+                                         CHECK (status IN ('pending','running','completed','failed')),
+        started_at      TIMESTAMPTZ,
+        composite_score DOUBLE PRECISION,
+        profile_type    TEXT,
+        merged_p50_ns   BIGINT,
+        merged_p90_ns   BIGINT,
+        merged_p99_ns   BIGINT,
+        correctness_ratio DOUBLE PRECISION
+    );
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: timescaledb-data
+  namespace: trading-bench
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: timescaledb
+  namespace: trading-bench
+  labels:
+    app: timescaledb
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # single RWO volume — never run two pods against it at once
+  selector:
+    matchLabels:
+      app: timescaledb
+  template:
+    metadata:
+      labels:
+        app: timescaledb
+    spec:
+      containers:
+        - name: timescaledb
+          image: timescale/timescaledb:2.17.2-pg15
+          env:
+            - name: POSTGRES_USER
+              value: bench
+            - name: POSTGRES_DB
+              value: benchmarks
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: trading-bench-secrets
+                  key: timescaledb-password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "bench", "-d", "benchmarks"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: timescaledb-data
+        - name: init
+          configMap:
+            name: timescaledb-init

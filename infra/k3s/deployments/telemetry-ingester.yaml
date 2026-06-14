@@ -1,0 +1,42 @@
+# telemetry-ingester — consumes bot-telemetry into TimescaleDB, and on
+# scoring-ready runs the correctness validator + scoring engine. No inbound port.
+#
+# REFERENCE_ENGINE_BIN: the validator execs the reference-engine binary. Unlike
+# docker-compose (which bind-mounts it from the host), the K8s image must BUNDLE
+# the binary — build the telemetry-ingester image with reference-engine baked in
+# at /app/reference-engine (or add an initContainer that copies it from a
+# reference-engine image into a shared emptyDir). See infra/k3s/README.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-ingester
+  namespace: trading-bench
+  labels:
+    app: telemetry-ingester
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: telemetry-ingester
+  template:
+    metadata:
+      labels:
+        app: telemetry-ingester
+    spec:
+      containers:
+        - name: telemetry-ingester
+          image: trading-bench/telemetry-ingester:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          env:
+            - name: REFERENCE_ENGINE_BIN
+              value: /app/reference-engine
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

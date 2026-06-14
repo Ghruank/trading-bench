@@ -1,0 +1,94 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "trading-bench/telemetry.json",
+  "title": "TelemetrySnapshot",
+  "description": "Message published by bot-worker to the 'bot-telemetry' Redpanda topic. One message per bot per 5-second window ('incremental'), plus one 'final' message when the bot finishes its profile run. The histogram is the bot's full cumulative HdrHistogram; sample_count, tps_achieved, error_count and timeout_count are per-window deltas. Consumed by telemetry-ingester (Phase 4), which merges histograms across bots per run/interval, and by bot-coordinator, which watches for 'final' messages to detect profile completion.",
+  "type": "object",
+  "required": [
+    "type",
+    "submission_id",
+    "worker_id",
+    "profile_type",
+    "window_start_ns",
+    "window_end_ns",
+    "sample_count",
+    "histogram_b64",
+    "p50_ns",
+    "p90_ns",
+    "p99_ns",
+    "tps_achieved",
+    "error_count",
+    "timeout_count"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["incremental", "final"],
+      "description": "'incremental' for periodic 5-second snapshots; 'final' for the last snapshot a bot publishes before exiting."
+    },
+    "submission_id": {
+      "type": "string",
+      "description": "Submission this benchmark run is measuring. Kafka message key."
+    },
+    "worker_id": {
+      "type": "string",
+      "description": "Identifier of the bot-worker instance that produced this snapshot."
+    },
+    "profile_type": {
+      "type": "string",
+      "enum": ["steady", "stepup", "spike"],
+      "description": "Load profile active when this window was recorded."
+    },
+    "window_start_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Unix epoch nanoseconds at the start of this measurement window (= end of the previous snapshot's window, or bot start for the first)."
+    },
+    "window_end_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Unix epoch nanoseconds at the end of this measurement window."
+    },
+    "sample_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Number of latency samples recorded during this window (delta, not cumulative)."
+    },
+    "histogram_b64": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "Base64-encoded HdrHistogram V2 serialization of the bot's full CUMULATIVE latency histogram (nanosecond values, 1 ns - 60 s range, 3 significant figures). Coordinated-omission corrected at record time."
+    },
+    "p50_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Median latency in nanoseconds, read from the cumulative histogram."
+    },
+    "p90_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. 90th percentile latency in nanoseconds, read from the cumulative histogram."
+    },
+    "p99_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. 99th percentile latency in nanoseconds, read from the cumulative histogram."
+    },
+    "tps_achieved": {
+      "type": "number",
+      "minimum": 0,
+      "description": "f64. Orders actually sent per second during this window: sample_count / window duration."
+    },
+    "error_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Requests in this window that failed with a non-2xx response or a transport error other than timeout (delta)."
+    },
+    "timeout_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "u64. Requests in this window that hit the client timeout (delta)."
+    }
+  },
+  "additionalProperties": false
+}

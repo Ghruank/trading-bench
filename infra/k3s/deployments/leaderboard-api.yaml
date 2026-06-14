@@ -1,0 +1,42 @@
+# leaderboard-api — REST + WebSocket leaderboard for the frontend.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboard-api
+  namespace: trading-bench
+  labels:
+    app: leaderboard-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: leaderboard-api
+  template:
+    metadata:
+      labels:
+        app: leaderboard-api
+    spec:
+      containers:
+        - name: leaderboard-api
+          image: trading-bench/leaderboard-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          env:
+            - name: PORT
+              value: "8090"
+            # The browser origin that may call this API / open the WS. Set to the
+            # frontend's external URL (via Ingress); "*" here for cluster-internal
+            # / port-forward demos. Restrict in production.
+            - name: CORS_ORIGIN
+              value: "*"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

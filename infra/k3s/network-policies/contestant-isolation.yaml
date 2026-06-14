@@ -1,0 +1,48 @@
+# NetworkPolicy: contestant-isolation
+#
+# THREAT MODEL — contestant code is untrusted and potentially hostile. This
+# policy enforces, at the cluster network layer, the same isolation the
+# docker-compose `contestant-net` (internal: true) provides locally:
+#
+#   • Ingress: ONLY pods labelled role=bot-worker may open connections to a
+#     contestant. The bots are the sole legitimate source of order traffic, so
+#     nothing else on the cluster — other contestants, the reference engine, the
+#     databases, the API tier — can reach a contestant's listener. This blocks
+#     lateral movement and cross-contestant probing.
+#
+#   • Egress: DENY ALL. A contestant cannot phone home, fetch a "better" engine
+#     at runtime, exfiltrate another contestant's order stream or the reference
+#     engine's expected outputs, or use the cluster's egress IPs to attack third
+#     parties. The contestant only ever *receives* orders; it never needs to
+#     initiate outbound connections.
+#
+# Note: an empty egress list with policyTypes:[Egress] denies everything,
+# including cluster DNS. That is intentional here (a contestant needs no name
+# resolution). If a workload legitimately needs DNS, add a narrow egress rule to
+# kube-dns only — never a broad allow.
+#
+# APPLICABILITY: this targets pods labelled role=contestant. The current
+# sandbox-runner launches contestants as Docker containers via the node's Docker
+# socket (DooD), not as K8s pods, so this policy binds once contestants are
+# scheduled as labelled pods (the K8s-native model described in
+# deployments/sandbox-runner.yaml). gVisor (runsc) remains the kernel-level
+# isolation boundary; this policy is the network-level complement.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: contestant-isolation
+  namespace: trading-bench
+spec:
+  podSelector:
+    matchLabels:
+      role: contestant
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: bot-worker
+  # No egress rules + Egress in policyTypes ⇒ all outbound traffic is denied.
+  egress: []

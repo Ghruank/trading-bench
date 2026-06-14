@@ -1,0 +1,39 @@
+# bot-coordinator — polls Redis for running submissions and orchestrates the
+# three-profile benchmark sequence over Redpanda. No inbound port.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bot-coordinator
+  namespace: trading-bench
+  labels:
+    app: bot-coordinator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bot-coordinator
+  template:
+    metadata:
+      labels:
+        app: bot-coordinator
+    spec:
+      containers:
+        - name: bot-coordinator
+          image: trading-bench/bot-coordinator:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          env:
+            # Base host for contestant target URLs. Depends on how contestant
+            # workloads are exposed (node IP for DooD; a Service/Pod IP if
+            # contestants are scheduled as K8s pods). Set per cluster.
+            - name: TARGET_HOST
+              value: localhost
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

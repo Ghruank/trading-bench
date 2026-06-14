@@ -1,0 +1,72 @@
+# sandbox-runner — builds each submission and launches the contestant workload.
+#
+# ⚠️  privileged + docker.sock (Docker-out-of-Docker):
+# The current implementation drives the node's Docker daemon over the mounted
+# socket to build images and run contestant containers with the gVisor (runsc)
+# runtime. Talking to that socket requires running privileged. This privilege is
+# for the BUILD/ORCHESTRATION plane only — the actual isolation boundary for
+# untrusted contestant code is gVisor's user-space kernel (runsc), not the
+# pod sandbox. The node must therefore have Docker + the runsc runtime
+# installed, and the K3s node's container runtime is effectively bypassed for
+# contestant workloads.
+#
+# Proper K8s-native alternative (future work): have sandbox-runner create
+# contestant *Pods* with `runtimeClassName: gvisor` instead of Docker
+# containers, dropping the socket mount and privilege entirely. The
+# contestant-isolation NetworkPolicy is already written for that pod model.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-runner
+  namespace: trading-bench
+  labels:
+    app: sandbox-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sandbox-runner
+  template:
+    metadata:
+      labels:
+        app: sandbox-runner
+    spec:
+      containers:
+        - name: sandbox-runner
+          image: trading-bench/sandbox-runner:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          env:
+            # DooD bind mounts are resolved by the node's Docker daemon against
+            # the HOST filesystem, so this must be the node-side path that the
+            # submissions volume below maps to.
+            - name: HOST_SUBMISSIONS_DIR
+              value: /var/lib/trading-bench/submissions
+            # Contestant containers bind ports on the node; reach them via the node.
+            - name: HEALTH_CHECK_HOST
+              value: localhost
+          securityContext:
+            privileged: true # required to use the mounted Docker socket
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1" # 1000m — builds (go/cargo/cc) are CPU-heavy
+              memory: 512Mi
+          volumeMounts:
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+            - name: submissions
+              mountPath: /var/lib/trading-bench/submissions
+      volumes:
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+        - name: submissions
+          hostPath:
+            path: /var/lib/trading-bench/submissions
+            type: DirectoryOrCreate

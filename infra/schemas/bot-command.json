@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "trading-bench/bot-command.json",
+  "title": "BotCommand",
+  "description": "Message published by bot-coordinator to the 'bot-commands' Redpanda topic and consumed by the bot-worker fleet (consumer group 'bot-workers' — each command is delivered to exactly one worker replica). A 'start' command launches the embedded load profile against target_url; a 'stop' command gracefully drains the active run and triggers publication of partial results.",
+  "type": "object",
+  "required": [
+    "command_type",
+    "submission_id",
+    "target_url",
+    "load_profile",
+    "worker_id"
+  ],
+  "properties": {
+    "command_type": {
+      "type": "string",
+      "enum": ["start", "stop"],
+      "description": "'start' begins a profile run; 'stop' drains in-flight requests and publishes partial telemetry."
+    },
+    "submission_id": {
+      "type": "string",
+      "description": "Submission under test. Kafka message key; echoed in all telemetry."
+    },
+    "target_url": {
+      "type": "string",
+      "format": "uri",
+      "description": "Base URL of the contestant engine, e.g. http://host.docker.internal:14233. Bots POST orders to {target_url}/order."
+    },
+    "load_profile": {
+      "type": "object",
+      "required": [
+        "profile_type",
+        "initial_bots",
+        "target_bots",
+        "orders_per_second",
+        "duration_secs",
+        "step_interval_secs"
+      ],
+      "properties": {
+        "profile_type": {
+          "type": "string",
+          "enum": ["steady", "stepup", "spike"],
+          "description": "steady: initial_bots for the whole duration. stepup: start with initial_bots, add a cohort every step_interval_secs up to target_bots. spike: all target_bots simultaneously at t=0."
+        },
+        "initial_bots": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "u32. Bots spawned at t=0 (steady and stepup)."
+        },
+        "target_bots": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "u32. Bot ceiling for stepup; total simultaneous bots for spike. Ignored by steady."
+        },
+        "orders_per_second": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "u32. Order rate PER BOT. Each bot issues orders open-loop on this schedule."
+        },
+        "duration_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "u32. Total profile duration. Bots stop when it elapses even if target_bots was never reached."
+        },
+        "step_interval_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "u32. stepup only: seconds between cohort additions. 0 for other profiles."
+        }
+      },
+      "additionalProperties": false
+    },
+    "worker_id": {
+      "type": "string",
+      "description": "Identifier of the command issuer (currently always 'coordinator')."
+    }
+  },
+  "additionalProperties": false
+}

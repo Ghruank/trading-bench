@@ -1,0 +1,35 @@
+# upload-api — accepts code submissions, stores the archive, publishes a
+# submission event, writes initial Redis status.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: upload-api
+  namespace: trading-bench
+  labels:
+    app: upload-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: upload-api
+  template:
+    metadata:
+      labels:
+        app: upload-api
+    spec:
+      containers:
+        - name: upload-api
+          image: trading-bench/upload-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

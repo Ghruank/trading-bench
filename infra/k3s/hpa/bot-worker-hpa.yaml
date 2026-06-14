@@ -1,0 +1,26 @@
+# Horizontal Pod Autoscaler for the bot fleet: scale 4→16 replicas to keep
+# average CPU near 70%. Demonstrates that the load-generation tier scales
+# horizontally (each new replica joins the "bot-workers" consumer group and
+# takes a share of load commands).
+#
+# Requires metrics-server (bundled with K3s) and CPU *requests* on the target
+# (bot-worker requests 100m) so utilization can be computed.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: bot-worker
+  namespace: trading-bench
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: bot-worker
+  minReplicas: 4
+  maxReplicas: 16
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

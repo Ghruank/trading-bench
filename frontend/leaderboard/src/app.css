@@ -1,0 +1,176 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   IICPC TRADING BENCH — global design system
+   Aesthetic: Bloomberg Terminal × htop/btop. IBM Plex Mono everywhere,
+   amber accent, zero border-radius, dense spacing, near-black surfaces.
+   ────────────────────────────────────────────────────────────────────────── */
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
+
+:root {
+	--bg: #0a0a0a;
+	--bg-panel: #111111;
+	--bg-row: #0f0f0f;
+	--bg-hover: #161616;
+	--border: #1e1e1e;
+	--border-acc: #ffb000;
+	--text: #e2e2e2;
+	--text-muted: #666666;
+	--text-dim: #3a3a3a;
+	--amber: #ffb000;
+	--green: #00cc66;
+	--blue: #4488ff;
+	--red: #ff4444;
+	--orange: #ff9900;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	border-radius: 0 !important; /* terminal UIs have crisp square corners */
+}
+
+html {
+	font-family: 'IBM Plex Mono', monospace;
+	font-size: 13px;
+	-webkit-font-smoothing: antialiased;
+}
+
+body {
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	background: var(--bg);
+	color: var(--text);
+	height: 100vh;
+}
+
+a {
+	color: inherit;
+	text-decoration: none;
+}
+
+/* ── Shared structural pieces ───────────────────────────────────────────────── */
+
+.app {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	overflow: hidden;
+}
+
+.panel-header {
+	height: 24px;
+	min-height: 24px;
+	background: var(--bg-panel);
+	border-bottom: 1px solid var(--border);
+	color: var(--text-muted);
+	font-size: 10px;
+	letter-spacing: 1.5px;
+	padding: 0 10px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.panel-header .count {
+	color: var(--amber);
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────────── */
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 11px;
+}
+thead th {
+	color: var(--text-dim);
+	font-weight: 400;
+	font-size: 10px;
+	letter-spacing: 0.8px;
+	text-align: left;
+	padding: 5px 8px;
+	border-bottom: 1px solid var(--border);
+	position: sticky;
+	top: 0;
+	background: var(--bg);
+	z-index: 1;
+}
+tbody td {
+	padding: 5px 8px;
+	border-bottom: 1px solid var(--bg-row);
+	white-space: nowrap;
+}
+tbody tr:hover td {
+	background: var(--bg-hover);
+}
+
+/* ── Status badges ───────────────────────────────────────────────────────────── */
+
+.badge {
+	font-size: 10px;
+	padding: 1px 5px;
+	border: 1px solid transparent;
+}
+.badge.live {
+	color: var(--blue);
+	border-color: rgba(68, 136, 255, 0.3);
+}
+.badge.done {
+	color: var(--green);
+	border-color: rgba(0, 204, 102, 0.3);
+}
+.badge.build {
+	color: var(--orange);
+	border-color: rgba(255, 153, 0, 0.3);
+}
+.badge.fail {
+	color: var(--red);
+	border-color: rgba(255, 68, 68, 0.3);
+}
+
+/* ── Score bars (ASCII block characters) ─────────────────────────────────────── */
+
+.bar-filled {
+	color: var(--amber);
+}
+.bar-empty {
+	color: var(--text-dim);
+}
+.bar-value {
+	color: var(--amber);
+	font-weight: 600;
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+	width: 4px;
+	height: 4px;
+}
+::-webkit-scrollbar-track {
+	background: var(--bg);
+}
+::-webkit-scrollbar-thumb {
+	background: var(--border);
+}
+
+/* ── The only two permitted animations ───────────────────────────────────────── */
+
+@keyframes pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.2;
+	}
+}
+@keyframes feedfade {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}

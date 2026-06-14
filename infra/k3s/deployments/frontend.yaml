@@ -1,0 +1,45 @@
+# frontend — SvelteKit dashboard (adapter-node, serves on :3000).
+#
+# NOTE: PUBLIC_* are inlined into the bundle at BUILD time ($env/static/public),
+# so these runtime values only document intent — they must already be baked into
+# the image. They also point at the browser-facing URLs of leaderboard-api,
+# which in-cluster means an Ingress/NodePort, not the ClusterIP DNS name. Set
+# them at image build time to match how leaderboard-api is exposed externally.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: trading-bench
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: trading-bench/frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: trading-bench-config
+          env:
+            - name: PUBLIC_WS_URL
+              value: ws://localhost:8090/ws/leaderboard
+            - name: PUBLIC_API_URL
+              value: http://localhost:8090
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

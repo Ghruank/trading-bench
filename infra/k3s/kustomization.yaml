@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# All resources live in the trading-bench namespace.
+namespace: trading-bench
+
+# Listed in logical apply order. (kubectl apply -k also sorts by kind so
+# Namespace/ConfigMap/Secret/PVC land before Deployments regardless, but the
+# ordering here documents the dependency chain.)
+resources:
+  # 1. namespace
+  - namespace.yaml
+  # 2. config
+  - configmap.yaml
+  # 3. secrets
+  - secrets.yaml
+  # 4. infrastructure (stateful; each carries its own PVC / init config)
+  - deployments/timescaledb.yaml
+  - deployments/redis.yaml
+  - deployments/redpanda.yaml
+  # 5. services (ClusterIP)
+  - services/redpanda.yaml
+  - services/timescaledb.yaml
+  - services/redis.yaml
+  - services/upload-api.yaml
+  - services/leaderboard-api.yaml
+  - services/frontend.yaml
+  # 6. application tier
+  - deployments/upload-api.yaml
+  - deployments/sandbox-runner.yaml
+  - deployments/bot-coordinator.yaml
+  - deployments/bot-worker.yaml
+  - deployments/telemetry-ingester.yaml
+  - deployments/leaderboard-api.yaml
+  - deployments/frontend.yaml
+  # 7. autoscaling
+  - hpa/bot-worker-hpa.yaml
+  # 8. network policy
+  - network-policies/contestant-isolation.yaml

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trading-bench-config
+  namespace: trading-bench
+data:
+  # In-cluster service DNS (namespace = trading-bench). Every service mounts
+  # these via `envFrom`, so the Go/Rust binaries resolve their dependencies by
+  # Kubernetes service name rather than localhost.
+  REDPANDA_BROKERS: redpanda.trading-bench.svc.cluster.local:9092
+  REDIS_ADDR: redis.trading-bench.svc.cluster.local:6379
+  TIMESCALE_DSN: postgres://bench:bench@timescaledb.trading-bench.svc.cluster.local:5432/benchmarks

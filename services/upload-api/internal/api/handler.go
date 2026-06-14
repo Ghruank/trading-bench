@@ -27,9 +27,10 @@ var (
 )
 
 var validLanguages = map[string]bool{
-	"cpp":  true,
-	"rust": true,
-	"go":   true,
+	"cpp":    true,
+	"rust":   true,
+	"go":     true,
+	"binary": true, // pre-compiled executable; sandbox-runner skips the build step
 }
 
 // Handler holds shared dependencies for all HTTP handlers.
@@ -89,7 +90,7 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 	contestantID := r.FormValue("contestant_id")
 
 	if !validLanguages[language] {
-		writeError(w, http.StatusUnprocessableEntity, `language must be one of: cpp, rust, go`)
+		writeError(w, http.StatusUnprocessableEntity, `language must be one of: cpp, rust, go, binary`)
 		return
 	}
 	if contestantID == "" {

@@ -5,7 +5,8 @@
 
 ## Responsibilities
 
-- Expose a REST endpoint (`POST /submit`) that receives a source archive (tar.gz or zip).
+- Expose a REST endpoint (`POST /submit`) that receives an archive (tar.gz or zip) of
+  either **source code** (`go`, `rust`, `cpp`) or a **pre-compiled binary** (`binary`).
 - Validate the submission payload (size limits, allowed languages, manifest presence).
 - Store the artifact in object storage (S3-compatible / local volume in dev).
 - Record submission metadata in PostgreSQL (participant ID, timestamp, artifact ref, status).
@@ -16,9 +17,20 @@
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/submit` | Upload a source archive |
+| `POST` | `/submit` | Upload a source **or** pre-compiled-binary archive |
 | `GET` | `/submission/{id}` | Poll submission status |
 | `GET` | `/healthz` | Liveness probe |
+
+## Submission languages
+
+The `language` form field must be one of `go`, `rust`, `cpp`, or `binary`.
+
+- **Source code** (`go`, `rust`, `cpp`) is compiled by `sandbox-runner` in an isolated
+  build container, then deployed into the gVisor sandbox.
+- **Pre-compiled binary** (`binary`) **skips the build container**: the archive must
+  contain a single Linux executable named `submission` or `main`, which is deployed
+  directly into the gVisor sandbox. It still runs under `runsc` with the same resource
+  limits, network isolation, and health-check gating as a compiled submission.
 
 ## Configuration (env vars)
 

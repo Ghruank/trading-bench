@@ -64,26 +64,40 @@ func (p *Pipeline) Process(ctx context.Context, event broker.Event) {
 		return
 	}
 
-	// ── c. Build ──────────────────────────────────────────────────────────────
+	// ── c. Build (or, for "binary", skip the build container) ─────────────────
 	if err := os.MkdirAll(outputDir, 0o755); err != nil {
 		p.fail(ctx, event, fmt.Sprintf("create output dir: %v", err))
 		return
 	}
 
-	p.updateStatus(ctx, event, "building", "compiling")
+	if event.Language == "binary" {
+		// Pre-compiled submission: no build container. The archive carries a
+		// ready executable (named "submission" or "main"); place it at
+		// {outputDir}/solution with +x so the gVisor runner step below is
+		// identical to the compiled path. It still runs under runsc with the
+		// same resource limits, network isolation, and health-check loop.
+		p.updateStatus(ctx, event, "building", "preparing binary")
+		if err := prepareBinary(srcDir, outputDir); err != nil {
+			p.fail(ctx, event, fmt.Sprintf("prepare binary: %v", err))
+			return
+		}
+		log.Info("binary prepared — build skipped")
+	} else {
+		p.updateStatus(ctx, event, "building", "compiling")
 
-	buildCtx, cancelBuild := context.WithTimeout(ctx, p.cfg.BuildTimeout)
-	defer cancelBuild()
+		buildCtx, cancelBuild := context.WithTimeout(ctx, p.cfg.BuildTimeout)
+		defer cancelBuild()
 
-	buildLogs, buildErr := buildImage(buildCtx, p.dc, event.Language, srcDir, outputDir, hostSrcDir, hostOutputDir, log)
-	if buildErr != nil {
-		// ── d. Build failed ───────────────────────────────────────────────────
-		msg := fmt.Sprintf("build failed: %v\n%s", buildErr, truncate(buildLogs, 2000))
-		log.Info("build failed", "err", buildErr)
-		p.fail(ctx, event, msg)
-		return
+		buildLogs, buildErr := buildImage(buildCtx, p.dc, event.Language, srcDir, outputDir, hostSrcDir, hostOutputDir, log)
+		if buildErr != nil {
+			// ── d. Build failed ───────────────────────────────────────────────
+			msg := fmt.Sprintf("build failed: %v\n%s", buildErr, truncate(buildLogs, 2000))
+			log.Info("build failed", "err", buildErr)
+			p.fail(ctx, event, msg)
+			return
+		}
+		log.Info("build succeeded")
 	}
-	log.Info("build succeeded")
 
 	// ── e. Spawn gVisor runner ────────────────────────────────────────────────
 	p.updateStatus(ctx, event, "starting", "launching sandbox")

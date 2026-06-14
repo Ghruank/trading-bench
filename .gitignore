@@ -48,8 +48,10 @@ infra/.env
 .env
 .env.*
 !.env.example
-# the sample fixture zip is built by build.sh
+# the sample fixture zip + locally-built binaries are produced by build.sh
 infra/test-fixtures/sample-exchange.zip
+infra/test-fixtures/sample-exchange/solution
+infra/test-fixtures/sample-exchange/sample-exchange
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LaTeX — keep only the .tex source and the compiled .pdf

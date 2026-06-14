@@ -303,10 +303,16 @@ services:
       # match the baked defaults. To change them, rebuild with a different .env.
       PUBLIC_WS_URL: ws://localhost:8090/ws/leaderboard
       PUBLIC_API_URL: http://localhost:8090
+      # Server-side only: the /api/v1/submit proxy routes (adapter-node) forward
+      # to upload-api by its in-network service name. Read at runtime via
+      # $env/dynamic/private, so no rebuild needed to change it.
+      UPLOAD_API_URL: http://upload-api:8081
     ports:
       - "3000:3000"
     depends_on:
       leaderboard-api:
+        condition: service_started
+      upload-api:
         condition: service_started
     networks:
       - bench

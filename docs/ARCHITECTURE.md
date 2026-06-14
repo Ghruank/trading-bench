@@ -135,7 +135,7 @@ The platform is composed of **11 services** plus three pieces of stateful infras
 **Control plane**
 
 - **upload-api (Go)** — Exposes `POST /api/v1/submit`, accepts a multipart file upload, performs magic-byte validation on the archive before trusting any contestant-provided metadata, assigns a submission ID, and publishes a `submission-events` record to Redpanda. The API never builds or executes anything; it only admits work into the pipeline.
-- **sandbox-runner (Go)** — Consumes `submission-events`, builds the contestant code (Rust, Go, or C++ via language-detected build steps) inside an isolated build container, and deploys the resulting binary under the **gVisor `runsc` runtime** with hard limits of 2 CPU and 512 MB, in its own network namespace. Lifecycle and status are tracked in Redis so the rest of the system can react to state transitions without polling the runner.
+- **sandbox-runner (Go)** — Consumes `submission-events` and accepts both **source code** and **pre-compiled binaries**. For source (Rust, Go, or C++) it builds the contestant code via language-detected build steps inside an isolated build container; for a `binary` submission it **skips the build container entirely** — the archive carries a ready Linux executable (`submission` or `main`) that is placed directly into the runner's output. Either way the resulting binary is deployed under the **gVisor `runsc` runtime** with hard limits of 2 CPU and 512 MB, in its own network namespace. Lifecycle and status are tracked in Redis so the rest of the system can react to state transitions without polling the runner.
 
 **Load plane**
 
@@ -167,7 +167,7 @@ The platform is composed of **11 services** plus three pieces of stateful infras
 A submission moves through the planes as a sequence of state transitions, each owned by exactly one service and observed by the next via Redpanda or Redis. There is no synchronous RPC chain across the pipeline; every hand-off is an event or a state change.
 
 1. **Submit.** Contestant uploads an archive to `upload-api`. Magic-byte validation runs *before* any metadata is trusted. On success a submission ID is minted and a `submission-events` record is published.
-2. **Build & sandbox.** `sandbox-runner` consumes the event, detects the language, builds in an isolated container, and deploys the binary under `runsc` with 2 CPU / 512 MB / its own netns. Status moves `QUEUED → BUILDING → RUNNING` (or `BUILD_FAILED`) in Redis.
+2. **Build & sandbox.** `sandbox-runner` consumes the event and detects the language. Source submissions are built in an isolated container; `binary` submissions skip the build container and use the uploaded pre-compiled executable directly. Either way the binary is deployed under `runsc` with 2 CPU / 512 MB / its own netns. Status moves `QUEUED → BUILDING → RUNNING` (or `BUILD_FAILED`) in Redis.
 3. **Load.** `bot-coordinator` sees `RUNNING` and emits the steady → step-up → spike profile sequence to `bot-commands`. The four `bot-worker` replicas drive concurrent orders, record CO-corrected latency, and log every order and fill to Redis.
 4. **Aggregate.** On profile completion, `telemetry-ingester` merges the four workers' HdrHistograms into one distribution and writes p50/p90/p99 to TimescaleDB.
 5. **Validate.** The correctness validator replays the logged order sequence through the reference engine and compares fills, yielding `correctness_ratio`.
@@ -220,7 +220,7 @@ Most hackathon benchmarking harnesses report a p99 that is simply wrong, and no 
 
 Contestant code is fully untrusted. The isolation model has two stages.
 
-**Build isolation.** Each submission is built in a disposable container. Language is detected and the appropriate toolchain (Cargo, `go build`, a C++ compiler) runs with no access to other submissions or to host state. A build that fails transitions the submission to `BUILD_FAILED` and never reaches the load plane.
+**Build isolation.** Source submissions are built in a disposable container. Language is detected and the appropriate toolchain (Cargo, `go build`, a C++ compiler) runs with no access to other submissions or to host state. A build that fails transitions the submission to `BUILD_FAILED` and never reaches the load plane. A `binary` submission has nothing to compile, so this stage is skipped — the pre-compiled executable is marked executable and handed straight to the runtime-isolation stage below, where it is subject to exactly the same gVisor sandbox, resource limits, and network isolation as a built binary.
 
 **Runtime isolation via gVisor.** The built binary runs under the **`runsc`** runtime rather than the default `runc`. gVisor interposes a user-space kernel between the submission and the host kernel: syscalls are serviced by gVisor's sentry rather than passed directly to the host, which dramatically narrows the host kernel attack surface compared to a shared-kernel container. Each submission additionally gets:
 

@@ -269,8 +269,8 @@ make dev-down
 
 | Field | Required | Notes |
 |---|---|---|
-| `file` | ✅ | A **flat ZIP** (`zip -j`) or gzip-tar archive of the source. Validated by magic bytes. |
-| `language` | ✅ | One of `go`, `rust`, `cpp`. |
+| `file` | ✅ | A **flat ZIP** (`zip -j`) or gzip-tar archive of the source, or — for `binary` — a single pre-compiled executable named `submission` or `main`. Validated by magic bytes. |
+| `language` | ✅ | One of `go`, `rust`, `cpp` (source code), or `binary` (pre-compiled executable — skips the build container). |
 | `contestant_id` | ✅ | Free-form identifier shown on the leaderboard. |
 
 ```bash

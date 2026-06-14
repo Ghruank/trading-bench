@@ -20,6 +20,8 @@
 <header>
 	<div class="title">IICPC TRADING BENCH</div>
 
+	<a class="nav" href="/submit">SUBMIT</a>
+
 	<div class="live">
 		{#if $connected}
 			<span class="dot"></span><span class="live-on">LIVE</span>
@@ -52,6 +54,18 @@
 		color: var(--amber);
 		letter-spacing: 2px;
 		font-weight: 600;
+	}
+	.nav {
+		color: var(--text-muted);
+		font-size: 11px;
+		letter-spacing: 1.5px;
+		border: 1px solid var(--border);
+		padding: 2px 8px;
+		transition: border-color 0.1s, color 0.1s;
+	}
+	.nav:hover {
+		color: var(--amber);
+		border-color: var(--amber);
 	}
 	.live {
 		display: flex;

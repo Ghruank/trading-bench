@@ -35,7 +35,11 @@ fi
 echo "==> Creating sample-exchange.zip"
 # -j  junk (strip) directory paths so files land at the zip root
 # -9  maximum compression
-zip -j9 ../sample-exchange.zip main.go go.mod
+# Source only (no _test.go, no built binaries): the engine is main.go +
+# orderbook.go alongside go.mod. sandbox-runner runs `go build -o /output/solution .`
+# from /src, which compiles every .go file in the flat root.
+rm -f ../sample-exchange.zip
+zip -j9 ../sample-exchange.zip main.go orderbook.go go.mod
 echo "    OK: $(cd .. && pwd)/sample-exchange.zip"
 
 echo ""

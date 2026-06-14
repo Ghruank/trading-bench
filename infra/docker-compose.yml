@@ -307,6 +307,9 @@ services:
       # to upload-api by its in-network service name. Read at runtime via
       # $env/dynamic/private, so no rebuild needed to change it.
       UPLOAD_API_URL: http://upload-api:8081
+      # adapter-node needs its public origin to satisfy SvelteKit's CSRF check
+      # on form POSTs (the /submit upload). Must match the URL the browser uses.
+      ORIGIN: http://localhost:3000
     ports:
       - "3000:3000"
     depends_on:

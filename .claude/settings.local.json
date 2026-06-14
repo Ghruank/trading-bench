@@ -84,7 +84,31 @@
       "Bash(npx --yes @mermaid-js/mermaid-cli --version)",
       "Bash(node --input-type=module -e ' *)",
       "Bash(npm install *)",
-      "Bash(echo \"npm exit $?\")"
+      "Bash(echo \"npm exit $?\")",
+      "Bash(git config *)",
+      "Read(//home/ghruank/.ssh/**)",
+      "Bash(command -v gh)",
+      "Bash(gh --version)",
+      "Bash(command -v ssh)",
+      "Bash(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -T git@github.com)",
+      "Bash(echo \"\\(exit $?\\)\")",
+      "Bash(grep -n \"language.*go.*rust\\\\|go\\\\`, \\\\`rust\\\\|one of\\\\|cpp\" README.md)",
+      "Bash(gofmt *)",
+      "Bash(zip -j9 ../sample-exchange.zip main.go orderbook.go go.mod)",
+      "Bash(npm i *)",
+      "Bash(npx svelte-check *)",
+      "Bash(npx svelte-kit *)",
+      "Bash(git checkout *)",
+      "Bash(git add *)",
+      "Bash(git restore *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(docker version *)",
+      "Bash(command -v runsc)",
+      "Bash(command -v cargo)",
+      "Bash(cargo --version)",
+      "Bash(awk '/^dev-up:/{f=1} f{print} /^$/{if\\(f\\)exit}' Makefile)",
+      "Bash(break)"
     ]
   }
 }
